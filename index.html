@@ -142,6 +142,9 @@ dialog::backdrop{background:rgba(10,16,22,.55)}
 .chip.furacao{background:#7c2d12;color:#fff}
 .chip.sis{background:var(--surface);border:1px solid var(--accent);color:var(--fg)}
 .chip.fase{background:var(--surface);border:1px dashed var(--line);color:var(--fg)}
+.stat.st-alta{border-top:4px solid var(--alta)}.stat.st-media{border-top:4px solid var(--media)}.stat.st-baixa{border-top:4px solid var(--baixa)}
+.stat span b.inl{display:inline;font-family:inherit;font-size:inherit}
+td.num{white-space:nowrap;font-variant-numeric:tabular-nums}
 .chip.bd{background:var(--accent);color:var(--accent-ink)}
 .furados{font-size:13px;color:var(--muted);margin-top:2px}
 body{margin:0;font-family:var(--f-body)}label.drop{display:block}[hidden]{display:none!important}
@@ -266,6 +269,7 @@ body{margin:0;font-family:var(--f-body)}label.drop{display:block}[hidden]{displa
     <div id="resetBox"></div>
     <div class="picker" id="rkMode"></div>
     <div class="picker" id="rkSub"></div>
+    <div class="summary" id="rkStats"></div>
     <div class="filters"><input id="rkSearch" type="search" placeholder="Buscar na priorização"></div>
     <div class="tbl-wrap"><table><thead id="rkHead"></thead><tbody id="rkBody"></tbody></table></div>
   </section>
@@ -307,14 +311,15 @@ body{margin:0;font-family:var(--f-body)}label.drop{display:block}[hidden]{displa
       <button class="btn primary" id="btnExportCo">Exportar concluídos</button>
     </div>
     <p class="lead">A fila que conta é a do <b>board</b>. Para cada card concluído, a página olha a priorização do dia da conclusão e confere se havia cards do mesmo board mais bem priorizados ainda abertos. Se havia, a fila foi furada. Vale para os cards concluídos a partir da próxima importação.</p>
-    <div class="summary" id="coStats"></div>
+    <div class="summary" id="coStats" style="margin-bottom:0"></div>
+    <div class="summary" id="coMedia" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))"></div>
     <div class="filters">
       <select id="coTrk"><option value="">Todas as trilhas</option><option value="sust">Sustentação</option><option value="melh">Melhoria</option></select>
       <select id="coBoard"><option value="">Todos os boards</option></select>
       <select id="coAval"><option value="">Todas as avaliações</option><option value="ok">Seguiu a fila</option><option value="furou">Furou a fila</option></select>
       <input id="coSearch" type="search" placeholder="Buscar por número ou título">
     </div>
-    <div class="tbl-wrap"><table><thead><tr><th>Card</th><th>Título</th><th>Trilha</th><th>Board</th><th>Área</th><th>Concluído em</th><th>Posição quando concluído</th><th>Avaliação</th></tr></thead><tbody id="coBody"></tbody></table></div>
+    <div class="tbl-wrap"><table style="min-width:1250px"><thead><tr><th>Card</th><th style="min-width:240px">Título</th><th>Trilha</th><th>Board</th><th>Área</th><th>Prioridade</th><th>Aberto em</th><th>Concluído em</th><th>Dias até conclusão</th><th>Posição quando concluído</th><th>Avaliação</th></tr></thead><tbody id="coBody"></tbody></table></div>
   </section>
 </main>
 
@@ -355,6 +360,14 @@ function impLabel(v){const m=String(v||"").match(/^\s*(\d)/);if(!m)return v||"�
 function fmtDate(iso,noTime){if(!iso)return"";const d=new Date(iso);if(isNaN(d))return"";return d.toLocaleDateString("pt-BR")+(noTime?"":" "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}))}
 function catOf(c){const f=norm(c&&c.fase);return !f||f.startsWith("backlog")?"backlog":"iniciado"}
 const CATNOME={backlog:"Backlog",iniciado:"Já iniciado"};
+// datas de abertura vêm do "Criado em" da base (dd/mm/aaaa)
+function diaBr(v){const m=String(v||"").match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?new Date(+m[3],+m[2]-1,+m[1]):null}
+function diaIso(v){if(!v)return null;const d=new Date(v);return isNaN(d)?null:new Date(d.getFullYear(),d.getMonth(),d.getDate())}
+const diasEntre=(a,b)=>a&&b?Math.max(0,Math.round((b-a)/864e5)):null;
+const criadoDe=id=>((cards[id]||{}).criado)||((typeof AV!=="undefined"&&AV[id]||{}).criado)||"";
+const diasAberto=id=>diasEntre(diaBr(criadoDe(id)),diaIso(now()));
+const diasAteConcluir=r=>diasEntre(diaBr(r.criado||criadoDe(r.id)),diaIso(r.dtc));
+const fmtDias=n=>n==null?"—":n+(n===1?" dia":" dias");
 function card(id){return cards[id]||{id,t:"(card não encontrado na base)"}}
 // áreas renomeadas/unificadas: o nome antigo passa a valer como o novo (base, cadastros e dados já salvos)
 const AREA_ALIAS={"mbrf":"MBRF+Citrosuco","citrosuco":"MBRF+Citrosuco","mbrf + citrosuco":"MBRF+Citrosuco"};
@@ -642,7 +655,7 @@ function evaluate(P,fotos){
     let foto=null,tr=TR(c)||(l0.k?KTR(l0.k):"");
     for(const t of trs){const f=fotoFor(fotos,dx,t);if(f&&f.ordem.includes(id)){foto=f;tr=t;break}if(!foto&&f&&t===tr)foto=f}
     const L=foto?foto.ordem:[],i=L.indexOf(id);
-    const rec={id,t:c.t,bd:c.bd,ar:c.ar,tr,dtc:c.dtc,dtcFonte:c.dtcFonte,avaliadoEm:ts,fotoData:foto?foto.data:null};
+    const rec={id,t:c.t,bd:c.bd,ar:c.ar,tr,f:l0.f||null,criado:c.criado||"",dtc:c.dtc,dtcFonte:c.dtcFonte,avaliadoEm:ts,fotoData:foto?foto.data:null};
     if(i>=0){
       // a fila que conta é a do próprio board: só cards do mesmo board acima dele na priorização
       const acima=L.slice(0,i).filter(y=>bdOf(y)===cbd(c)).filter(y=>{
@@ -994,11 +1007,16 @@ function renderRanking(){
   $("#rkSub").innerHTML=subs.length?`<span class="lbl2">${rkMode==="board"?"Board":"Área"}</span>`+subs.map(k=>`<button data-rkk="${esc(k)}" aria-pressed="${rkKey===k}">${esc(rkMode==="area"?AL(k):k)}</button>`).join(""):"";
   $("#rkSub").hidden=!subs.length;
   const showArea=rkMode!=="area",showBoard=rkMode!=="board",showGeral=false;
-  $("#rkHead").innerHTML=`<tr><th>Pos.</th>${showGeral?"<th>Geral</th>":""}<th>Faixa</th><th>Card</th><th>Título</th>${showBoard?"<th>Board</th>":""}${showArea?"<th>Área</th>":""}<th>Categoria / fase</th><th>Ações</th></tr>`;
-  const cols=6+(showGeral?1:0)+(showBoard?1:0)+(showArea?1:0);
+  $("#rkHead").innerHTML=`<tr><th>Pos.</th>${showGeral?"<th>Geral</th>":""}<th>Faixa</th><th>Card</th><th>Título</th>${showBoard?"<th>Board</th>":""}${showArea?"<th>Área</th>":""}<th>Aberto em</th><th>Dias aberto</th><th>Categoria / fase</th><th>Ações</th></tr>`;
+  const cols=8+(showGeral?1:0)+(showBoard?1:0)+(showArea?1:0);
   const q=norm($("#rkSearch").value);
   const base=rkMode==="area"?areaRows(rkKey):rkKey?boardRows(rkKey):[];
+  const ondeV=rkMode==="area"?`${TNOME[TRK]} · ${esc(rkKey?AL(rkKey):"")}`:`${TNOME[TRK]} · ${esc(rkKey||"")}`;
   const rows=base.filter(r=>!q||norm(r.id+" "+card(r.id).t+" "+card(r.id).sol+" "+card(r.id).cli+" "+AK(card(r.id))+" "+BD(card(r.id))).includes(q));
+  // números vivos: seguem trilha, board/área e a busca
+  const medAb=L=>{const v=L.map(r=>diasAberto(r.id)).filter(x=>x!=null);return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length):null};
+  const stat=(cls,L,tit)=>`<div class="stat ${cls}"><b>${L.length}</b><span>${tit}<br>Média em aberto: <b class="inl">${fmtDias(medAb(L))}</b><br>${ondeV}${q?" · busca":""}</span></div>`;
+  $("#rkStats").innerHTML=FAIXAS.map(f=>stat("st-"+f,rows.filter(r=>r.f===f),`Cards abertos · prioridade <b class="inl">${FNOME[f]}</b>`)).join("")+stat("",rows,"Total de cards abertos");
   if(!rows.length){$("#rkBody").innerHTML=`<tr><td colspan="${cols}"><div class="empty" style="border:0"><b>${q?"Nada encontrado":"Priorização vazia"}</b>${q?"Tente outro termo.":"Os cards de "+TNOME[TRK]+" aparecem aqui depois da triagem e das batalhas."}</div></td></tr>`;return}
   const allow=canWrite&&(isGestor||(rkMode==="area"&&myArea&&AL(rkKey)===myArea));
   let last=null,html="";const dis=allow?"":"disabled";
@@ -1013,7 +1031,7 @@ function renderRanking(){
     const ap=areaPos(r.id);
     html+=`<tr class="${wait?"wait":""}"><td class="pos">${wait?"—":r.pos}</td>${showGeral?`<td class="pos">${r.posGeral??"—"}</td>`:""}<td><span class="chip f-${r.f}">${FNOME[r.f]}${wait?"":" "+r.posF}</span></td>
     <td><button class="link cid" data-det="${esc(r.id)}">${esc(r.id)}</button></td><td>${S.furacao&&S.furacao[r.id]?`<span class="chip furacao" title="Marcado como furacão em ${fmtDate(S.furacao[r.id],true)}">Furacão</span> `:""}${esc(c.t)}${wait?` <span class="meta">(${r.sit.toLowerCase()})</span>`:""}</td>
-    ${showBoard?`<td>${esc(BD(c))}</td>`:""}${showArea?`<td>${esc(AK(c))}${ap?` <span class="meta">#${ap}</span>`:""}</td>`:""}
+    ${showBoard?`<td>${esc(BD(c))}</td>`:""}${showArea?`<td>${esc(AK(c))}${ap?` <span class="meta">#${ap}</span>`:""}</td>`:""}<td>${esc(c.criado||"—")}</td><td class="num">${fmtDias(diasAberto(r.id))}</td>
     <td>${catOf(c)==="iniciado"?'<span class="chip ini">Já iniciado</span><br>':""}<span class="meta">${esc(c.fase||"")}</span></td>
     <td><div class="acts">${acts}</div></td></tr>`;
   });
@@ -1085,25 +1103,28 @@ function renderConcluidos(){
   const rows=all.filter(r=>(!ft||(r.tr||"melh")===ft)&&(!fb||r.bd===fb)&&(!fa||r.aval===fa)&&(!q||norm(r.id+" "+r.t).includes(q)));
   const ev=all.filter(r=>(!ft||(r.tr||"melh")===ft)&&(!fb||r.bd===fb)&&(r.aval==="ok"||r.aval==="furou"));
   const ok=ev.filter(r=>r.aval==="ok").length;
+  const mediaF=f=>{const v=ev.filter(r=>r.f===f).map(diasAteConcluir).filter(x=>x!=null);return v.length?{m:Math.round(v.reduce((a,b)=>a+b,0)/v.length),n:v.length}:null};
   $("#coStats").innerHTML=[["Avaliados",ev.length],["Seguiram a fila",ok],["Furaram a fila",ev.length-ok],["Aderência",ev.length?Math.round(ok*100/ev.length)+"%":"—"]].map(([l,n])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+  $("#coMedia").innerHTML=FAIXAS.map(f=>{const x=mediaF(f);return `<div class="stat st-${f}"><b>${x?fmtDias(x.m):"—"}</b><span>Média até conclusão · prioridade <b class="inl">${FNOME[f]}</b>${x?` (${x.n} card${x.n>1?"s":""})`:""}</span></div>`}).join("");
   $("#btnExportCo").disabled=!all.length;
-  if(!rows.length){$("#coBody").innerHTML=`<tr><td colspan="8"><div class="empty" style="border:0"><b>${all.length?"Nada com esse filtro":"Nenhum card concluído ainda"}</b>${all.length?"Limpe os filtros.":"Os concluídos aparecem aqui quando vierem nas bases importadas."}</div></td></tr>`;return}
+  if(!rows.length){$("#coBody").innerHTML=`<tr><td colspan="11"><div class="empty" style="border:0"><b>${all.length?"Nada com esse filtro":"Nenhum card concluído ainda"}</b>${all.length?"Limpe os filtros.":"Os concluídos aparecem aqui quando vierem nas bases importadas."}</div></td></tr>`;return}
   $("#coBody").innerHTML=rows.map(r=>`<tr><td><button class="link cid" data-det="${esc(r.id)}">${esc(r.id)}</button></td><td>${esc(r.t)}</td><td>${esc(TNOME[r.tr]||"—")}</td><td>${esc(r.bd||"—")}</td><td>${esc(normArea(r.ar)||SEM_AREA)}</td>
-    <td>${fmtDate(r.dtc,true)||"—"}${r.dtcFonte==="importacao"?' <span class="meta">(data da importação)</span>':""}</td>
+    <td>${r.f?`<span class="chip f-${r.f}">${FNOME[r.f]}</span>`:"—"}</td><td>${esc(r.criado||criadoDe(r.id))||"—"}</td>
+    <td>${fmtDate(r.dtc,true)||"—"}${r.dtcFonte==="importacao"?' <span class="meta">(data da importação)</span>':""}</td><td class="num">${fmtDias(diasAteConcluir(r))}</td>
     <td>${r.posGeral?`${r.posBoard?`${r.posBoard}º${r.totalBoard?` de ${r.totalBoard}`:""} no board`:"—"}${r.fotoData?`<div class="furados">foto de ${dayBr(r.fotoData)}</div>`:""}`:"—"}</td><td>${avalHtml(r)}</td></tr>`).join("");
 }
 
 /* ---------- exportação ---------- */
-function rowOut(r){const c=card(r.id);return {"Trilha":TNOME[TR(c)]||"","Board":BDG(c),"Posição no board":boardPos(r.id)??"","Faixa":FNOME[r.f]||"","Posição na faixa":r.posF??"","Sistema envolvido":c.sis||"","Área":AK(c),"Posição na área":areaPos(r.id)??"","Situação":r.sit,"Card":r.id,"Título":c.t,"Categoria":CATNOME[catOf(c)],"Fase atual":c.fase,"Cliente(s)":c.cli,"Tipo de demanda":c.tipo,"Nível de impacto":c.imp,"Solicitante":c.sol,"Área do solicitante":c.area,"Criado em":c.criado}}
+function rowOut(r){const c=card(r.id);return {"Trilha":TNOME[TR(c)]||"","Board":BDG(c),"Posição no board":boardPos(r.id)??"","Faixa":FNOME[r.f]||"","Posição na faixa":r.posF??"","Sistema envolvido":c.sis||"","Área":AK(c),"Posição na área":areaPos(r.id)??"","Situação":r.sit,"Card":r.id,"Título":c.t,"Categoria":CATNOME[catOf(c)],"Fase atual":c.fase,"Cliente(s)":c.cli,"Tipo de demanda":c.tipo,"Nível de impacto":c.imp,"Solicitante":c.sol,"Área do solicitante":c.area,"Aberto em":c.criado,"Dias aberto":diasAberto(r.id)??""}}
 function inativosOut(){return S.inativos.map(x=>{const c=card(x.id);return {"Card":x.id,"Título":c.t,"Trilha":TNOME[TR(c)]||"","Board":BD(c),"Sistema envolvido":c.sis||"","Área":AK(c),"Solicitante":c.sol,"Categoria":CATNOME[catOf(c)],"Fase atual":c.fase,"Inativado em":fmtDate(x.em)}})}
-function concluidosOut(){return concluidosRows().map(r=>({"Card":r.id,"Título":r.t,"Trilha":TNOME[r.tr]||"","Board":r.bd,"Sistema envolvido":(cards[r.id]&&cards[r.id].sis)||r.sis||"","Área":normArea(r.ar)||SEM_AREA,"Concluído em":fmtDate(r.dtc,true),"Fonte da data":r.dtcFonte==="importacao"?"Data da importação":"Log do board","Posição no board quando concluído":r.posBoard??"","Total no board":r.totalBoard??"","Foto do ranking usada":r.fotoData?dayBr(r.fotoData):"","Avaliação":AVNOME[r.aval],"Cards acima ainda abertos":r.nFurados??"","Do mesmo board":r.nFuradosBoard??"","Passou na frente de":(r.furados||[]).map(furObj).map(({id:y,pos:p})=>`${y} (${p}º no board)`).join(", "),"Observação":r.onde||""}))}
+function concluidosOut(){return concluidosRows().map(r=>({"Card":r.id,"Título":r.t,"Trilha":TNOME[r.tr]||"","Board":r.bd,"Sistema envolvido":(cards[r.id]&&cards[r.id].sis)||r.sis||"","Área":normArea(r.ar)||SEM_AREA,"Prioridade":FNOME[r.f]||"","Aberto em":r.criado||criadoDe(r.id),"Concluído em":fmtDate(r.dtc,true),"Dias até conclusão":diasAteConcluir(r)??"","Fonte da data":r.dtcFonte==="importacao"?"Data da importação":"Log do board","Posição no board quando concluído":r.posBoard??"","Total no board":r.totalBoard??"","Foto do ranking usada":r.fotoData?dayBr(r.fotoData):"","Avaliação":AVNOME[r.aval],"Cards acima ainda abertos":r.nFurados??"","Do mesmo board":r.nFuradosBoard??"","Passou na frente de":(r.furados||[]).map(furObj).map(({id:y,pos:p})=>`${y} (${p}º no board)`).join(", "),"Observação":r.onde||""}))}
 const sheetName=(p,k)=>(p+k).replace(/[\\\/\?\*\[\]:]/g," ").slice(0,31);
 async function exportXlsx(kind){
   const dl=await claude.use("downloads");
   if(!dl){toast("Este visualizador não permite baixar arquivos.");return}
   const wb=XLSX.utils.book_new(),used=new Set();
   const add=(rows,name,w)=>{let n=name,i=2;while(used.has(n))n=name.slice(0,28)+" "+i++;used.add(n);const ws=XLSX.utils.json_to_sheet(rows.length?rows:[{"":"Sem registros"}]);ws["!cols"]=w.map(x=>({wch:x}));XLSX.utils.book_append_sheet(wb,ws,n)};
-  const W=[12,24,8,8,8,20,24,8,24,9,60,12,26,24,18,30,22,26,11];
+  const W=[12,24,8,8,8,20,24,8,24,9,60,12,26,24,18,30,22,26,11,10];
   if(kind==="tudo"){
     const keepT=TRK;
     for(const t of TRILHAS){TRK=t;const p=t==="sust"?"Sust ":"Melh ";
@@ -1114,7 +1135,7 @@ async function exportXlsx(kind){
   }
   if(kind==="historico")add(historicoOut(),"Histórico",[11,7,24,30,12,9,90]);
   if(kind==="tudo"&&isGestor)add(inativosOut(),"Inativados",[9,60,12,18,20,24,22,12,26,20]);
-  if(kind==="tudo"||kind==="concluidos")add(concluidosOut(),"Concluídos",[9,60,12,18,20,24,12,16,12,10,14,22,12,10,50,26]);
+  if(kind==="tudo"||kind==="concluidos")add(concluidosOut(),"Concluídos",[9,60,12,18,20,24,10,12,12,12,16,12,10,14,22,12,10,50,26]);
   const buf=XLSX.write(wb,{type:"array",bookType:"xlsx"});
   const d=new Date().toISOString().slice(0,10);
   const fn={tudo:`priorizacao-cards-${d}.xlsx`,inativos:`cards-para-inativar-${d}.xlsx`,concluidos:`cards-concluidos-${d}.xlsx`,historico:`historico-priorizacao-${d}.xlsx`}[kind];
