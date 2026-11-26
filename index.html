@@ -317,6 +317,7 @@ body{margin:0;font-family:var(--f-body)}label.drop{display:block}[hidden]{displa
     <div class="filters">
       <select id="coTrk"><option value="">Todas as trilhas</option><option value="sust">Sustentação</option><option value="melh">Melhoria</option></select>
       <select id="coBoard"><option value="">Todos os boards</option></select>
+      <select id="coArea"><option value="">Todas as áreas</option></select>
       <select id="coAval"><option value="">Todas as avaliações</option><option value="ok">Seguiu a fila</option><option value="furou">Furou a fila</option></select>
       <input id="coSearch" type="search" placeholder="Buscar por número ou título">
     </div>
@@ -1114,14 +1115,16 @@ function avalHtml(r){
 }
 function renderConcluidos(){
   const all=concluidosRows();
-  fillSelect($("#coBoard"),all.map(r=>r.bd),"Todos os boards");
-  const ft=$("#coTrk").value,fb=$("#coBoard").value,fa=$("#coAval").value,q=norm($("#coSearch").value);
-  const rows=all.filter(r=>(!ft||(r.tr||"melh")===ft)&&(!fb||r.bd===fb)&&(!fa||r.aval===fa)&&(!q||norm(r.id+" "+r.t).includes(q)));
-  const ev=all.filter(r=>(!ft||(r.tr||"melh")===ft)&&(!fb||r.bd===fb)&&(r.aval==="ok"||r.aval==="furou"));
+  const arDe=r=>normArea(r.ar)||SEM_AREA;
+  fillSelect($("#coBoard"),all.map(r=>r.bd),"Todos os boards");fillSelect($("#coArea"),all.map(arDe),"Todas as áreas");
+  const ft=$("#coTrk").value,fb=$("#coBoard").value,far=$("#coArea").value,fa=$("#coAval").value,q=norm($("#coSearch").value);
+  // tabela e cards do topo seguem todos os filtros
+  const rows=all.filter(r=>(!ft||(r.tr||"melh")===ft)&&(!fb||r.bd===fb)&&(!far||arDe(r)===far)&&(!fa||r.aval===fa)&&(!q||norm(r.id+" "+r.t).includes(q)));
+  const ev=rows.filter(r=>r.aval==="ok"||r.aval==="furou");
   const ok=ev.filter(r=>r.aval==="ok").length;
   const mediaF=f=>{const v=ev.filter(r=>r.f===f).map(diasAteConcluir).filter(x=>x!=null);return v.length?{m:Math.round(v.reduce((a,b)=>a+b,0)/v.length),n:v.length}:null};
   $("#coStats").innerHTML=[["Avaliados",ev.length],["Seguiram a fila",ok],["Furaram a fila",ev.length-ok],["Aderência",ev.length?Math.round(ok*100/ev.length)+"%":"—"]].map(([l,n])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
-  const semData=all.filter(r=>!r.dtc);
+  const semData=rows.filter(r=>!r.dtc);
   $("#coAlerta").innerHTML=semData.length?`<b>${semData.length} card${semData.length>1?"s concluídos":" concluído"} sem data de conclusão.</b> A coluna "[Log] Entrada em Concluído" veio vazia no export do board. Preencha a data no board; na próxima importação o site atualiza sozinho. Esses cards ficam fora da média de dias até a conclusão: ${semData.map(r=>`<button class="link" data-det="${esc(r.id)}" style="color:var(--alta)">${esc(r.id)}</button>`).join(", ")}`:"";$("#coAlerta").hidden=!semData.length;
   $("#coMedia").innerHTML=FAIXAS.map(f=>{const x=mediaF(f);return `<div class="stat st-${f}"><b>${x?fmtDias(x.m):"—"}</b><span>Média até conclusão · prioridade <b class="inl">${FNOME[f]}</b>${x?` (${x.n} card${x.n>1?"s":""})`:""}</span></div>`}).join("");
   $("#btnExportCo").disabled=!all.length;
@@ -1214,7 +1217,7 @@ $("#btnClearFiles").addEventListener("click",()=>{pendingFiles=[];pendingImport=
 $("#impApply").addEventListener("click",applyImport);
 $("#impCancel").addEventListener("click",()=>{pendingImport=null;$("#impPreview").hidden=true});
 ["#triSearch","#triTrk","#triBoard","#triArea","#triCli","#triCat"].forEach(s=>$(s).addEventListener("input",renderTriagem));
-["#coTrk","#coBoard","#coAval","#coSearch"].forEach(s=>$(s).addEventListener("input",renderConcluidos));
+["#coTrk","#coBoard","#coArea","#coAval","#coSearch"].forEach(s=>$(s).addEventListener("input",renderConcluidos));
 $("#triUndo").addEventListener("click",undo);
 $("#rkSearch").addEventListener("input",renderRanking);
 $("#btnExport").addEventListener("click",()=>exportXlsx("tudo"));
