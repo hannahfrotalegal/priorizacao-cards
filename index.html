@@ -265,7 +265,7 @@ body{margin:0;font-family:var(--f-body)}label.drop{display:block}[hidden]{displa
       <button class="btn" id="btnReset">Zerar…</button>
       <button class="btn primary" id="btnExport">Exportar Excel</button>
     </div>
-    <p class="lead">Cada trilha tem um ranking por board: Frota Legal e DM Center e DM Performance, na ordem da Batalha Final do board (Alta, Média, Baixa). Por área: a ordem que cada área definiu.</p>
+    <p class="lead">Cada trilha tem um ranking por board (Frota Legal e DM Center e DM Performance), na ordem da Batalha Final do board. Use os filtros de board e de área juntos ou separados: por exemplo, Frota Legal + Ambev mostra onde estão os cards da Ambev na fila do Frota Legal. "Ordem da área" mostra a ordem que a área definiu na Batalha Área.</p>
     <div id="resetBox"></div>
     <div class="picker" id="rkMode"></div>
     <div class="picker" id="rkSub"></div>
@@ -311,6 +311,7 @@ body{margin:0;font-family:var(--f-body)}label.drop{display:block}[hidden]{displa
       <button class="btn primary" id="btnExportCo">Exportar concluídos</button>
     </div>
     <p class="lead">A fila que conta é a do <b>board</b>. Para cada card concluído, a página olha a priorização do dia da conclusão e confere se havia cards do mesmo board mais bem priorizados ainda abertos. Se havia, a fila foi furada. Vale para os cards concluídos a partir da próxima importação.</p>
+    <div class="banner" id="coAlerta" hidden style="background:var(--alta-soft);border:1px solid var(--alta);color:var(--fg);margin:0 0 14px"></div>
     <div class="summary" id="coStats" style="margin-bottom:0"></div>
     <div class="summary" id="coMedia" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))"></div>
     <div class="filters">
@@ -367,6 +368,7 @@ const diasEntre=(a,b)=>a&&b?Math.max(0,Math.round((b-a)/864e5)):null;
 const criadoDe=id=>((cards[id]||{}).criado)||((typeof AV!=="undefined"&&AV[id]||{}).criado)||"";
 const diasAberto=id=>diasEntre(diaBr(criadoDe(id)),diaIso(now()));
 const diasAteConcluir=r=>diasEntre(diaBr(r.criado||criadoDe(r.id)),diaIso(r.dtc));
+const sisDe=c=>(c&&c.sis)||(c&&c.bd&&BDG(c)===BG_FL?"Frota Legal":"");
 const fmtDias=n=>n==null?"—":n+(n===1?" dia":" dias");
 function card(id){return cards[id]||{id,t:"(card não encontrado na base)"}}
 // áreas renomeadas/unificadas: o nome antigo passa a valer como o novo (base, cadastros e dados já salvos)
@@ -649,13 +651,13 @@ function evaluate(P,fotos){
   const dtcOf=y=>{if(P.concl[y])return P.concl[y].dtc||ts;if(AV[y])return AV[y].dtc||AV[y].avaliadoEm;const c=cards[y];if(c&&c.concl)return c.dtc||null;return null};
   const bdOf=y=>BDG(P.ativos[y]||P.concl[y]||cards[y]||AV[y]);const cbd=BDG;
   for(const id of Object.keys(P.concl)){
-    if(AV[id])continue;
+    if(AV[id]){const c=P.concl[id];if(!AV[id].dtc&&c.dtc)out[id]=Object.assign({},AV[id],{dtc:c.dtc,dtcFonte:"log"});continue}
     const c=P.concl[id],dx=c.dtc||ts;
     const l0=locate(id),trs=[...new Set([l0.k?KTR(l0.k):null,TR(c),...TRILHAS].filter(Boolean))];
     let foto=null,tr=TR(c)||(l0.k?KTR(l0.k):"");
     for(const t of trs){const f=fotoFor(fotos,dx,t);if(f&&f.ordem.includes(id)){foto=f;tr=t;break}if(!foto&&f&&t===tr)foto=f}
     const L=foto?foto.ordem:[],i=L.indexOf(id);
-    const rec={id,t:c.t,bd:c.bd,ar:c.ar,tr,f:l0.f||null,criado:c.criado||"",dtc:c.dtc,dtcFonte:c.dtcFonte,avaliadoEm:ts,fotoData:foto?foto.data:null};
+    const rec={id,t:c.t,bd:c.bd,ar:AK(c)===SEM_AREA?"":AK(c),tr,f:l0.f||null,criado:c.criado||"",dtc:c.dtc||null,dtcFonte:c.dtc?"log":"sem",avaliadoEm:ts,fotoData:foto?foto.data:null};
     if(i>=0){
       // a fila que conta é a do próprio board: só cards do mesmo board acima dele na priorização
       const acima=L.slice(0,i).filter(y=>bdOf(y)===cbd(c)).filter(y=>{
@@ -791,7 +793,7 @@ function chipsHtml(c,o={}){
   if(o.tier)ch.push(`<span class="chip f-${o.tier}">${FNOME[o.tier]}</span>`);
   const tr=TR(c);ch.push(tr?`<span class="chip">${TNOME[tr]}</span>`:`<span class="chip bad">Trilha a definir</span>`);
   ch.push(`<span class="chip bd">${esc(BD(c))}</span>`);
-  if(c.sis)ch.push(`<span class="chip sis" title="[Inicial] Sistema envolvido">Sistema: ${esc(c.sis)}</span>`);
+  if(sisDe(c))ch.push(`<span class="chip sis" title="[Inicial] Sistema envolvido">Sistema: ${esc(sisDe(c))}</span>`);
   ch.push(`<span class="chip ar">${esc(AK(c))}</span>`);
   if(c.fase)ch.push(`<span class="chip fase">Fase: ${esc(c.fase)}</span>`);
   return ch.join("");
@@ -995,33 +997,40 @@ function setTier(id,nf){
   toast(`${id} vai para a Batalha Área de ${AL(k)}, faixa ${FNOME[nf]}.`);
 }
 function rebatFinal(id){if(S.furacao)delete S.furacao[id];const fp=finPos(id);if(fp)logH(`mandou o card ${id} refazer a Batalha Final de ${TNOME[fp.tr]} · ${fp.bd} (estava na prioridade #${fp.pos}).`,{card:id,tr:fp.tr});pushUndo();TRILHAS.forEach(t=>FAIXAS.forEach(f=>S.fin[t][f]=S.fin[t][f].filter(i=>i!==id)));delete S.finalEm[id];S.atual=null;commit();toast(`${id} volta para a Batalha Final.`)}
+let rkBd="",rkAr="";
 function renderRanking(){
-  const areas=areaKeys(),boards=boardKeys();
-  if(!isGestor&&myArea&&rkMode==="board"&&!renderRanking._init){renderRanking._init=1;rkMode="area";rkKey=areas.find(k=>AL(k)===myArea)||null}
-  if(rkMode==="area"&&!areas.includes(rkKey))rkKey=areas[0]||null;
-  if(rkMode==="board"&&!boards.includes(rkKey))rkKey=boards[0]||null;
-  if(rkMode==="area"&&!rkKey){rkMode="board";rkKey=boards[0]||null}
+  const areas=[...new Set(areaKeys().map(AL))],boards=boardKeys();
+  if(!isGestor&&myArea&&!renderRanking._init){renderRanking._init=1;rkMode="area";rkAr=myArea}
+  if(rkBd&&!GRUPOS.includes(rkBd))rkBd="";
+  if(rkAr&&!areas.includes(rkAr))rkAr="";
+  if(rkMode==="area"&&!rkAr)rkAr=(myArea&&areas.includes(myArea))?myArea:(areas[0]||"");
+  if(rkMode==="area"&&!rkAr)rkMode="board";
   if(rkMode!=="area")rkMode="board";
-  $("#rkMode").innerHTML=`<span class="lbl2">Visão</span>`+[["board","Por board"],["area","Por área"]].map(([m,l])=>`<button data-rk="${m}" aria-pressed="${rkMode===m}">${l}</button>`).join("");
-  const subs=rkMode==="board"?boards:rkMode==="area"?areas:[];
-  $("#rkSub").innerHTML=subs.length?`<span class="lbl2">${rkMode==="board"?"Board":"Área"}</span>`+subs.map(k=>`<button data-rkk="${esc(k)}" aria-pressed="${rkKey===k}">${esc(rkMode==="area"?AL(k):k)}</button>`).join(""):"";
-  $("#rkSub").hidden=!subs.length;
-  const showArea=rkMode!=="area",showBoard=rkMode!=="board",showGeral=false;
-  $("#rkHead").innerHTML=`<tr><th>Pos.</th>${showGeral?"<th>Geral</th>":""}<th>Faixa</th><th>Card</th><th>Título</th>${showBoard?"<th>Board</th>":""}${showArea?"<th>Área</th>":""}<th>Aberto em</th><th>Dias aberto</th><th>Categoria / fase</th><th>Ações</th></tr>`;
-  const cols=8+(showGeral?1:0)+(showBoard?1:0)+(showArea?1:0);
+  const selSt='style="border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 10px"';
+  $("#rkMode").innerHTML=`<span class="lbl2">Ordem</span>`+[["board","Ranking do board"],["area","Ordem da área"]].map(([m,l])=>`<button data-rk="${m}" aria-pressed="${rkMode===m}">${l}</button>`).join("");
+  $("#rkSub").innerHTML=`<span class="lbl2">Board</span><select id="rkBdSel" ${selSt}><option value="">Todos os boards</option>${GRUPOS.map(b=>`<option value="${esc(b)}"${b===rkBd?" selected":""}>${esc(b)}</option>`).join("")}</select>
+    <span class="lbl2" style="margin-left:8px">Área</span><select id="rkArSel" ${selSt}>${rkMode==="area"?"":`<option value="">Todas as áreas</option>`}${areas.map(a=>`<option value="${esc(a)}"${a===rkAr?" selected":""}>${esc(a)}</option>`).join("")}</select>
+    <span class="meta">${rkMode==="area"?"Posição = ordem que a área definiu na Batalha Área.":"Posição = lugar do card na fila do board dele."}</span>`;
+  $("#rkSub").hidden=false;
+  const showArea=!rkAr,showBoard=!rkBd;
+  $("#rkHead").innerHTML=`<tr><th>Pos.</th><th>Faixa</th><th>Card</th><th>Título</th>${showBoard?"<th>Board</th>":""}${showArea?"<th>Área</th>":""}<th>Aberto em</th><th>Dias aberto</th><th>Categoria / fase</th><th>Ações</th></tr>`;
+  const cols=8+(showBoard?1:0)+(showArea?1:0);
   const q=norm($("#rkSearch").value);
-  const base=rkMode==="area"?areaRows(rkKey):rkKey?boardRows(rkKey):[];
-  const ondeV=rkMode==="area"?`${TNOME[TRK]} · ${esc(rkKey?AL(rkKey):"")}`:`${TNOME[TRK]} · ${esc(rkKey||"")}`;
+  let base;
+  if(rkMode==="area"){const k=TRK+"|"+rkAr;base=areaRows(k).filter(r=>!rkBd||BGid(r.id)===rkBd).map(r=>Object.assign(r,{grp:""}))}
+  else base=(rkBd?[rkBd]:boards).flatMap(b=>boardRows(b).map(r=>Object.assign(r,{grp:rkBd?"":b}))).filter(r=>!rkAr||AK(card(r.id))===rkAr);
+  const ondeV=`${TNOME[TRK]} · ${esc(rkBd||"todos os boards")} · ${esc(rkAr||"todas as áreas")}`;
   const rows=base.filter(r=>!q||norm(r.id+" "+card(r.id).t+" "+card(r.id).sol+" "+card(r.id).cli+" "+AK(card(r.id))+" "+BD(card(r.id))).includes(q));
-  // números vivos: seguem trilha, board/área e a busca
+  // números vivos: seguem trilha, board, área e a busca
   const medAb=L=>{const v=L.map(r=>diasAberto(r.id)).filter(x=>x!=null);return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length):null};
   const stat=(cls,L,tit)=>`<div class="stat ${cls}"><b>${L.length}</b><span>${tit}<br>Média em aberto: <b class="inl">${fmtDias(medAb(L))}</b><br>${ondeV}${q?" · busca":""}</span></div>`;
   $("#rkStats").innerHTML=FAIXAS.map(f=>stat("st-"+f,rows.filter(r=>r.f===f),`Cards abertos · prioridade <b class="inl">${FNOME[f]}</b>`)).join("")+stat("",rows,"Total de cards abertos");
-  if(!rows.length){$("#rkBody").innerHTML=`<tr><td colspan="${cols}"><div class="empty" style="border:0"><b>${q?"Nada encontrado":"Priorização vazia"}</b>${q?"Tente outro termo.":"Os cards de "+TNOME[TRK]+" aparecem aqui depois da triagem e das batalhas."}</div></td></tr>`;return}
-  const allow=canWrite&&(isGestor||(rkMode==="area"&&myArea&&AL(rkKey)===myArea));
+  if(!rows.length){$("#rkBody").innerHTML=`<tr><td colspan="${cols}"><div class="empty" style="border:0"><b>${q?"Nada encontrado":"Nenhum card com esses filtros"}</b>${q?"Tente outro termo.":"Troque o board ou a área, ou veja se os cards de "+TNOME[TRK]+" já passaram pela triagem e pelas batalhas."}</div></td></tr>`;return}
+  const allow=canWrite&&(isGestor||(rkMode==="area"&&myArea&&rkAr===myArea));
   let last=null,html="";const dis=allow?"":"disabled";
   rows.forEach(r=>{
-    if(r.f!==last){last=r.f;const n=rows.filter(x=>x.f===r.f&&x.pos!==null).length;html+=`<tr class="sep"><td colspan="${cols}"><span class="chip f-${r.f}">${FNOME[r.f]}</span> ${n} priorizados</td></tr>`}
+    const g=r.grp+"|"+r.f;
+    if(g!==last){last=g;const n=rows.filter(x=>x.grp===r.grp&&x.f===r.f&&x.pos!==null).length;html+=`<tr class="sep"><td colspan="${cols}">${r.grp?esc(r.grp)+" · ":""}<span class="chip f-${r.f}">${FNOME[r.f]}</span> ${n} priorizados</td></tr>`}
     const c=card(r.id),wait=r.pos===null;
     let acts="";
     if(!wait)acts+=`<button data-mv="${esc(r.id)}" data-d="-1" title="Subir" ${dis}>▲</button><button data-mv="${esc(r.id)}" data-d="1" title="Descer" ${dis}>▼</button>`;
@@ -1029,9 +1038,9 @@ function renderRanking(){
     if(!wait&&rkMode==="area")acts+=`<button data-rba="${esc(r.id)}" data-f="${r.f}" title="Refazer a batalha na área" ${dis}>Rebater</button>`;
     acts+=`<select data-tier-of="${esc(r.id)}" aria-label="Mover card" ${dis}><option value="">Mover…</option>${isGestor&&!(r.pos===1&&r.f==="alta"&&S.furacao&&S.furacao[r.id])?`<option value="furacao">Furacão (vai para #1)</option>`:""}${FAIXAS.filter(x=>x!==r.f).map(x=>`<option value="${x}">Faixa ${FNOME[x]}</option>`).join("")}<option value="triagem">Voltar à triagem</option><option value="inativar">Inativar</option>${isGestor?`<option value="tr-${TRK==="sust"?"melh":"sust"}">Mudar para ${TNOME[TRK==="sust"?"melh":"sust"]}</option>`:""}</select>`;
     const ap=areaPos(r.id);
-    html+=`<tr class="${wait?"wait":""}"><td class="pos">${wait?"—":r.pos}</td>${showGeral?`<td class="pos">${r.posGeral??"—"}</td>`:""}<td><span class="chip f-${r.f}">${FNOME[r.f]}${wait?"":" "+r.posF}</span></td>
+    html+=`<tr class="${wait?"wait":""}"><td class="pos">${wait?"—":r.pos}</td><td><span class="chip f-${r.f}">${FNOME[r.f]}${wait?"":" "+r.posF}</span></td>
     <td><button class="link cid" data-det="${esc(r.id)}">${esc(r.id)}</button></td><td>${S.furacao&&S.furacao[r.id]?`<span class="chip furacao" title="Marcado como furacão em ${fmtDate(S.furacao[r.id],true)}">Furacão</span> `:""}${esc(c.t)}${wait?` <span class="meta">(${r.sit.toLowerCase()})</span>`:""}</td>
-    ${showBoard?`<td>${esc(BD(c))}</td>`:""}${showArea?`<td>${esc(AK(c))}${ap?` <span class="meta">#${ap}</span>`:""}</td>`:""}<td>${esc(c.criado||"—")}</td><td class="num">${fmtDias(diasAberto(r.id))}</td>
+    ${showBoard?`<td>${esc(BDG(c))}</td>`:""}${showArea?`<td>${esc(AK(c))}${ap?` <span class="meta">#${ap}</span>`:""}</td>`:""}<td>${esc(c.criado||"—")}</td><td class="num">${fmtDias(diasAberto(r.id))}</td>
     <td>${catOf(c)==="iniciado"?'<span class="chip ini">Já iniciado</span><br>':""}<span class="meta">${esc(c.fase||"")}</span></td>
     <td><div class="acts">${acts}</div></td></tr>`;
   });
@@ -1083,8 +1092,15 @@ function renderMyAreaBar(){
 // Concluídos zerados em 09/10/2026: só contam avaliações feitas depois deste momento (próximas importações)
 const CORTE_CONCLUIDOS="2026-10-09T13:31:00Z";
 const avalValida=r=>(r.aval==="ok"||r.aval==="furou")&&String(r.avaliadoEm||"")>=CORTE_CONCLUIDOS;
+// prioridade e data de conclusão informadas pela gestão (26/11/2026) para concluídos antigos
+const CONCL_MANUAL={"#27486": {"f": "alta"}, "#38013": {"f": "media"}, "#24564": {"f": "alta"}, "#32449": {"f": "baixa"}, "#16865": {"f": "alta"}, "#51054": {"f": "alta"}, "#28856": {"f": "alta", "dtc": "2026-11-09T12:00:00"}, "#69964": {"f": "alta", "dtc": "2026-11-19T12:00:00"}, "#28990": {"f": "baixa", "dtc": "2026-11-06T12:00:00"}, "#75750": {"f": "alta", "dtc": "2026-11-25T12:00:00"}, "#47762": {"f": "alta", "dtc": "2026-10-30T12:00:00"}, "#64288": {"f": "alta", "dtc": "2026-10-23T12:00:00"}, "#63134": {"f": "baixa", "dtc": "2026-11-23T12:00:00"}, "#64965": {"dtc": "2026-10-22T12:00:00"}, "#70073": {"f": "alta", "dtc": "2026-11-09T12:00:00"}, "#24332": {"f": "alta", "dtc": "2026-11-16T12:00:00"}, "#38078": {"f": "alta", "dtc": "2026-11-09T12:00:00"}, "#75707": {"f": "alta", "dtc": "2026-11-25T12:00:00"}, "#67223": {"f": "baixa", "dtc": "2026-10-26T12:00:00"}, "#18663": {"f": "alta", "dtc": "2026-11-16T12:00:00"}, "#45416": {"f": "alta", "dtc": "2026-11-19T12:00:00"}, "#66860": {"f": "alta", "dtc": "2026-10-30T12:00:00"}, "#76644": {"dtc": "2026-11-13T12:00:00"}};
 function concluidosRows(){
-  const rows=Object.values(AV).filter(avalValida).map(r=>({...r}));
+  const rows=Object.values(AV).filter(avalValida).map(r=>{const x={...r},m=CONCL_MANUAL[r.id]||{};
+    if(!x.f&&m.f)x.f=m.f;
+    if(m.dtc&&(!x.dtc||x.dtcFonte==="importacao")){x.dtc=m.dtc;x.dtcFonte="informada"}
+    if(!x.dtc||x.dtcFonte==="importacao"){x.dtc=null;x.dtcFonte="sem"} // nunca supor a data de conclusão
+    x.ar=normArea((S.areaManual&&S.areaManual[r.id])||x.ar)||x.ar;
+    return x});
   rows.sort((a,b)=>String(b.dtc||"").localeCompare(String(a.dtc||"")));
   return rows;
 }
@@ -1105,19 +1121,21 @@ function renderConcluidos(){
   const ok=ev.filter(r=>r.aval==="ok").length;
   const mediaF=f=>{const v=ev.filter(r=>r.f===f).map(diasAteConcluir).filter(x=>x!=null);return v.length?{m:Math.round(v.reduce((a,b)=>a+b,0)/v.length),n:v.length}:null};
   $("#coStats").innerHTML=[["Avaliados",ev.length],["Seguiram a fila",ok],["Furaram a fila",ev.length-ok],["Aderência",ev.length?Math.round(ok*100/ev.length)+"%":"—"]].map(([l,n])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+  const semData=all.filter(r=>!r.dtc);
+  $("#coAlerta").innerHTML=semData.length?`<b>${semData.length} card${semData.length>1?"s concluídos":" concluído"} sem data de conclusão.</b> A coluna "[Log] Entrada em Concluído" veio vazia no export do board. Preencha a data no board; na próxima importação o site atualiza sozinho. Esses cards ficam fora da média de dias até a conclusão: ${semData.map(r=>`<button class="link" data-det="${esc(r.id)}" style="color:var(--alta)">${esc(r.id)}</button>`).join(", ")}`:"";$("#coAlerta").hidden=!semData.length;
   $("#coMedia").innerHTML=FAIXAS.map(f=>{const x=mediaF(f);return `<div class="stat st-${f}"><b>${x?fmtDias(x.m):"—"}</b><span>Média até conclusão · prioridade <b class="inl">${FNOME[f]}</b>${x?` (${x.n} card${x.n>1?"s":""})`:""}</span></div>`}).join("");
   $("#btnExportCo").disabled=!all.length;
   if(!rows.length){$("#coBody").innerHTML=`<tr><td colspan="11"><div class="empty" style="border:0"><b>${all.length?"Nada com esse filtro":"Nenhum card concluído ainda"}</b>${all.length?"Limpe os filtros.":"Os concluídos aparecem aqui quando vierem nas bases importadas."}</div></td></tr>`;return}
   $("#coBody").innerHTML=rows.map(r=>`<tr><td><button class="link cid" data-det="${esc(r.id)}">${esc(r.id)}</button></td><td>${esc(r.t)}</td><td>${esc(TNOME[r.tr]||"—")}</td><td>${esc(r.bd||"—")}</td><td>${esc(normArea(r.ar)||SEM_AREA)}</td>
     <td>${r.f?`<span class="chip f-${r.f}">${FNOME[r.f]}</span>`:"—"}</td><td>${esc(r.criado||criadoDe(r.id))||"—"}</td>
-    <td>${fmtDate(r.dtc,true)||"—"}${r.dtcFonte==="importacao"?' <span class="meta">(data da importação)</span>':""}</td><td class="num">${fmtDias(diasAteConcluir(r))}</td>
+    <td>${r.dtc?fmtDate(r.dtc,true):'<span class="chip bad" title="A coluna [Log] Entrada em Concluído veio vazia no export do board">Sem data de conclusão</span><div class="furados" style="color:var(--alta)">Preencher no board</div>'}</td><td class="num">${fmtDias(diasAteConcluir(r))}</td>
     <td>${r.posGeral?`${r.posBoard?`${r.posBoard}º${r.totalBoard?` de ${r.totalBoard}`:""} no board`:"—"}${r.fotoData?`<div class="furados">foto de ${dayBr(r.fotoData)}</div>`:""}`:"—"}</td><td>${avalHtml(r)}</td></tr>`).join("");
 }
 
 /* ---------- exportação ---------- */
-function rowOut(r){const c=card(r.id);return {"Trilha":TNOME[TR(c)]||"","Board":BDG(c),"Posição no board":boardPos(r.id)??"","Faixa":FNOME[r.f]||"","Posição na faixa":r.posF??"","Sistema envolvido":c.sis||"","Área":AK(c),"Posição na área":areaPos(r.id)??"","Situação":r.sit,"Card":r.id,"Título":c.t,"Categoria":CATNOME[catOf(c)],"Fase atual":c.fase,"Cliente(s)":c.cli,"Tipo de demanda":c.tipo,"Nível de impacto":c.imp,"Solicitante":c.sol,"Área do solicitante":c.area,"Aberto em":c.criado,"Dias aberto":diasAberto(r.id)??""}}
-function inativosOut(){return S.inativos.map(x=>{const c=card(x.id);return {"Card":x.id,"Título":c.t,"Trilha":TNOME[TR(c)]||"","Board":BD(c),"Sistema envolvido":c.sis||"","Área":AK(c),"Solicitante":c.sol,"Categoria":CATNOME[catOf(c)],"Fase atual":c.fase,"Inativado em":fmtDate(x.em)}})}
-function concluidosOut(){return concluidosRows().map(r=>({"Card":r.id,"Título":r.t,"Trilha":TNOME[r.tr]||"","Board":r.bd,"Sistema envolvido":(cards[r.id]&&cards[r.id].sis)||r.sis||"","Área":normArea(r.ar)||SEM_AREA,"Prioridade":FNOME[r.f]||"","Aberto em":r.criado||criadoDe(r.id),"Concluído em":fmtDate(r.dtc,true),"Dias até conclusão":diasAteConcluir(r)??"","Fonte da data":r.dtcFonte==="importacao"?"Data da importação":"Log do board","Posição no board quando concluído":r.posBoard??"","Total no board":r.totalBoard??"","Foto do ranking usada":r.fotoData?dayBr(r.fotoData):"","Avaliação":AVNOME[r.aval],"Cards acima ainda abertos":r.nFurados??"","Do mesmo board":r.nFuradosBoard??"","Passou na frente de":(r.furados||[]).map(furObj).map(({id:y,pos:p})=>`${y} (${p}º no board)`).join(", "),"Observação":r.onde||""}))}
+function rowOut(r){const c=card(r.id);return {"Trilha":TNOME[TR(c)]||"","Board":BDG(c),"Posição no board":boardPos(r.id)??"","Faixa":FNOME[r.f]||"","Posição na faixa":r.posF??"","Sistema envolvido":sisDe(c),"Área":AK(c),"Posição na área":areaPos(r.id)??"","Situação":r.sit,"Card":r.id,"Título":c.t,"Categoria":CATNOME[catOf(c)],"Fase atual":c.fase,"Cliente(s)":c.cli,"Tipo de demanda":c.tipo,"Nível de impacto":c.imp,"Solicitante":c.sol,"Área do solicitante":c.area,"Aberto em":c.criado,"Dias aberto":diasAberto(r.id)??""}}
+function inativosOut(){return S.inativos.map(x=>{const c=card(x.id);return {"Card":x.id,"Título":c.t,"Trilha":TNOME[TR(c)]||"","Board":BD(c),"Sistema envolvido":sisDe(c),"Área":AK(c),"Solicitante":c.sol,"Categoria":CATNOME[catOf(c)],"Fase atual":c.fase,"Inativado em":fmtDate(x.em)}})}
+function concluidosOut(){return concluidosRows().map(r=>({"Card":r.id,"Título":r.t,"Trilha":TNOME[r.tr]||"","Board":r.bd,"Sistema envolvido":sisDe(cards[r.id]||r),"Área":normArea(r.ar)||SEM_AREA,"Prioridade":FNOME[r.f]||"","Aberto em":r.criado||criadoDe(r.id),"Concluído em":r.dtc?fmtDate(r.dtc,true):"SEM DATA - preencher no board","Dias até conclusão":diasAteConcluir(r)??"","Fonte da data":!r.dtc?"Sem data":r.dtcFonte==="informada"?"Informada pela gestão":"Log do board","Posição no board quando concluído":r.posBoard??"","Total no board":r.totalBoard??"","Foto do ranking usada":r.fotoData?dayBr(r.fotoData):"","Avaliação":AVNOME[r.aval],"Cards acima ainda abertos":r.nFurados??"","Do mesmo board":r.nFuradosBoard??"","Passou na frente de":(r.furados||[]).map(furObj).map(({id:y,pos:p})=>`${y} (${p}º no board)`).join(", "),"Observação":r.onde||""}))}
 const sheetName=(p,k)=>(p+k).replace(/[\\\/\?\*\[\]:]/g," ").slice(0,31);
 async function exportXlsx(kind){
   const dl=await claude.use("downloads");
@@ -1149,7 +1167,7 @@ function openDetail(id){
   $("#dId").textContent=c.id||id;$("#dTitle").textContent=c.t;$("#dChips").innerHTML=chipsHtml(c,{tier:l.f});
   const sec=(lb,v)=>v?`<div class="lbl">${lb}</div><p>${esc(v)}</p>`:"";
   const ap=areaPos(id),bp=boardPos(id);
-  $("#dBody").innerHTML=(sec("Trilha",TNOME[TR(c)]||"A definir")+sec("Sistema",c.sis||"")+sec("Board",BD(c)+(bp?` · ${bp}º no board`:""))+sec("Área",AK(c)+(ap?` · #${ap} na área`:""))+sec("Solicitante",[c.sol,c.area].filter(Boolean).join(" · "))+sec("Fase atual",c.fase)+sec("Concluído em",c.dtc?fmtDate(c.dtc,true):"")+sec("Criado em",c.criado)+sec("Menu",c.menu)+sec("Nível de impacto",c.imp)+sec("Problema identificado",c.prob)+sec("Ajuste necessário",c.aj))||"<p>Sem descrição na base.</p>";
+  $("#dBody").innerHTML=(sec("Trilha",TNOME[TR(c)]||"A definir")+sec("Sistema",sisDe(c))+sec("Board",BD(c)+(bp?` · ${bp}º no board`:""))+sec("Área",AK(c)+(ap?` · #${ap} na área`:""))+sec("Solicitante",[c.sol,c.area].filter(Boolean).join(" · "))+sec("Fase atual",c.fase)+sec("Concluído em",c.dtc?fmtDate(c.dtc,true):"")+sec("Criado em",c.criado)+sec("Menu",c.menu)+sec("Nível de impacto",c.imp)+sec("Problema identificado",c.prob)+sec("Ajuste necessário",c.aj))||"<p>Sem descrição na base.</p>";
   $("#dlg").showModal();
 }
 
@@ -1203,10 +1221,10 @@ $("#btnExport").addEventListener("click",()=>exportXlsx("tudo"));
 $("#btnExportCo").addEventListener("click",()=>exportXlsx("concluidos"));
 $("#btnExportHi").addEventListener("click",()=>exportXlsx("historico"));
 ["#hiSearch","#hiTrk","#hiUser"].forEach(x=>$(x).addEventListener("input",renderHistorico));
-$("#btnReset").addEventListener("click",()=>{if(!canWrite)return;$("#resetBox").innerHTML=`<div class="confirm"><b>O que você quer zerar?</b><div class="meta" style="margin-top:4px">As bases importadas e as avaliações de concluídos continuam.</div><div class="row" style="margin-top:10px"><button class="btn" id="rsFinal">Só a batalha final de ${TNOME[TRK]} · ${esc(rkMode==="board"&&rkKey?rkKey:"todos os boards")}</button><button class="btn primary" id="rsAll">Tudo (volta tudo para a triagem)</button><button class="btn" id="rsNo">Cancelar</button></div></div>`});
+$("#btnReset").addEventListener("click",()=>{if(!canWrite)return;$("#resetBox").innerHTML=`<div class="confirm"><b>O que você quer zerar?</b><div class="meta" style="margin-top:4px">As bases importadas e as avaliações de concluídos continuam.</div><div class="row" style="margin-top:10px"><button class="btn" id="rsFinal">Só a batalha final de ${TNOME[TRK]} · ${esc(rkBd||"todos os boards")}</button><button class="btn primary" id="rsAll">Tudo (volta tudo para a triagem)</button><button class="btn" id="rsNo">Cancelar</button></div></div>`});
 $("#resetBox").addEventListener("click",e=>{
   if(e.target.id==="rsNo")$("#resetBox").innerHTML="";
-  if(e.target.id==="rsFinal"){const bz=rkMode==="board"&&rkKey?rkKey:null;logH(`zerou a Batalha Final de ${TNOME[TRK]}${bz?" · "+bz:""}.`,{tr:TRK});pushUndo();FAIXAS.forEach(f=>{S.fin[TRK][f]=bz?S.fin[TRK][f].filter(i=>BGid(i)!==bz):[]});S.atual=null;$("#resetBox").innerHTML="";commit();toast(`Batalha final de ${TNOME[TRK]}${bz?" · "+bz:""} zerada.`)}
+  if(e.target.id==="rsFinal"){const bz=rkBd||null;logH(`zerou a Batalha Final de ${TNOME[TRK]}${bz?" · "+bz:""}.`,{tr:TRK});pushUndo();FAIXAS.forEach(f=>{S.fin[TRK][f]=bz?S.fin[TRK][f].filter(i=>BGid(i)!==bz):[]});S.atual=null;$("#resetBox").innerHTML="";commit();toast(`Batalha final de ${TNOME[TRK]}${bz?" · "+bz:""} zerada.`)}
   if(e.target.id==="rsAll"){logH("zerou toda a priorização (todos os cards voltaram para a triagem).");pushUndo();const inIds=new Set(S.inativos.map(x=>x.id));const ids=[...allPlaced()].filter(i=>cards[i]&&!inIds.has(i));const keep={inativos:S.inativos,ultimaImportacao:S.ultimaImportacao,importacoes:S.importacoes,trilhaManual:S.trilhaManual,areaManual:S.areaManual};S=emptyState();S.semFaixa=ids;Object.assign(S,keep);$("#resetBox").innerHTML="";commit();toast("Priorização zerada.")}
 });
 document.addEventListener("click",e=>{
@@ -1225,7 +1243,7 @@ document.addEventListener("click",e=>{
   if(t.dataset.atier){const k=S.atual&&S.atual.modo==="area"&&S.atual.tr===TRK?S.atual.k:selArea;if(!k||!S.filaArea[k][t.dataset.atier].length)return toast("Nenhum card na fila dessa faixa.");selArea=k;selAreaTier=t.dataset.atier;if(S.atual&&S.atual.f!==selAreaTier)S.atual=null;return commit()}
   if(t.dataset.fbdpick){const b=t.dataset.fbdpick;if(!pendFinalBd(b))return toast(`Nenhum card aguardando a Batalha Final em ${b}.`);selFinalBd=b;selFinalTier=null;if(S.atual&&S.atual.modo==="final"&&S.atual.tr===TRK&&S.atual.bd!==b)S.atual=null;return commit()}
   if(t.dataset.ftier){const bdC=S.atual&&S.atual.modo==="final"&&S.atual.tr===TRK?S.atual.bd:(selFinalBd||GRUPOS.find(b=>pendFinalBd(b)));if(!pendFinal(t.dataset.ftier,bdC))return toast(`Nenhum card aguardando na faixa ${FNOME[t.dataset.ftier]}.`);selFinalTier=t.dataset.ftier;if(S.atual&&S.atual.modo==="final"&&S.atual.tr===TRK&&S.atual.f!==selFinalTier)S.atual=null;return commit()}
-  if(t.dataset.rk){rkMode=t.dataset.rk;rkKey=null;return renderRanking()}
+  if(t.dataset.rk){rkMode=t.dataset.rk;return renderRanking()}
   if(t.dataset.rkk!==undefined){rkKey=t.dataset.rkk;return renderRanking()}
   if(t.dataset.mv){const id=t.dataset.mv,d=+t.dataset.d;
     if(rkMode==="area"){const l=locate(id);return moveIn(S.area[l.k][l.f],id,d)}
@@ -1240,6 +1258,8 @@ document.addEventListener("click",e=>{
 document.addEventListener("change",e=>{
   const s=e.target.closest("select[data-tier-of]");if(s&&s.value)return setTier(s.dataset.tierOf,s.value);
   const ia=e.target.closest("input[data-sar]");if(ia)return setArea(ia.dataset.sar,ia.value);
+  if(e.target.id==="rkBdSel"){rkBd=e.target.value;return renderRanking()}
+  if(e.target.id==="rkArSel"){rkAr=e.target.value;return renderRanking()}
   if(e.target.id==="selMyArea"){if(!isGestor&&AREA_FIXA!==undefined)return;myArea=e.target.value||null;try{myArea?localStorage.setItem("myArea",myArea):localStorage.removeItem("myArea")}catch(x){}selArea=null;selAreaTier=null;rkKey=null;renderRanking._init=0;S.atual=S.atual&&S.atual.modo==="final"?S.atual:null;return render()}
   const fb=e.target.closest("select[data-fbd]");if(fb){pendingFiles[+fb.dataset.fbd].bd=fb.value;pendingImport=null;$("#impPreview").hidden=true}
 });
