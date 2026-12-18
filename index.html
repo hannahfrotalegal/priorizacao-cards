@@ -269,6 +269,7 @@ body{margin:0;font-family:var(--f-body)}label.drop{display:block}[hidden]{displa
     <div id="resetBox"></div>
     <div class="picker" id="rkMode"></div>
     <div class="picker" id="rkSub"></div>
+    <div class="banner" id="rkSemArea" hidden style="background:var(--alta-soft);border:1px solid var(--alta);margin:0 0 4px"></div>
     <div class="summary" id="rkStats"></div>
     <div class="filters"><input id="rkSearch" type="search" placeholder="Buscar na priorização"></div>
     <div class="tbl-wrap"><table><thead id="rkHead"></thead><tbody id="rkBody"></tbody></table></div>
@@ -407,7 +408,7 @@ const sortPt=(a,b)=>a.localeCompare(b,"pt-BR");
 
 /* ---------- estrutura ---------- */
 function ensureArea(k){if(!S.area[k])S.area[k]={alta:[],media:[],baixa:[]};if(!S.filaArea[k])S.filaArea[k]={alta:[],media:[],baixa:[]}}
-function areaKeys(tr=TRK){return [...new Set([...Object.keys(S.area),...Object.keys(S.filaArea)])].filter(k=>KTR(k)===tr).sort((a,b)=>AL(a)===SEM_AREA?1:AL(b)===SEM_AREA?-1:sortPt(AL(a),AL(b)))}
+function areaKeys(tr=TRK){return [...new Set([...Object.keys(S.area),...Object.keys(S.filaArea)])].filter(k=>KTR(k)===tr&&(AL(k)!==SEM_AREA||FAIXAS.some(f=>(S.area[k]&&S.area[k][f].length)||(S.filaArea[k]&&S.filaArea[k][f].length)))).sort((a,b)=>AL(a)===SEM_AREA?1:AL(b)===SEM_AREA?-1:sortPt(AL(a),AL(b)))}
 function boardKeys(tr=TRK){const s=new Set(Object.values(cards).filter(c=>!c.concl&&TR(c)===tr).map(BDG));FAIXAS.forEach(f=>FIN(tr)[f].forEach(i=>s.add(BGid(i))));return GRUPOS.filter(b=>s.has(b))}
 // lista da faixa só com os cards de um board
 function FB(f,bd,tr=TRK){return FIN(tr)[f].filter(i=>BGid(i)===bd)}
@@ -761,6 +762,7 @@ function historicoOut(){return HIST.map(h=>{const d=new Date(h.em);return {"Data
 /* ---------- triagem ---------- */
 function triar(id,f){
   if(!canWrite)return;const antesI=f==="inativar"?onde(id):"";
+  if(f!=="inativar"&&AK(card(id))===SEM_AREA)return toast("Defina a área do card antes da prioridade.");
   if(f!=="inativar"&&!TR(card(id)))return toast("Defina a trilha do card antes da faixa.");
   pushUndo();removeEverywhere(id);
   if(f==="inativar"){S.inativos.push({id,em:now(),k:invKey(id)});logH(`inativou o card ${id} (${AK(card(id))} · ${TNOME[TR(card(id))]||"sem trilha"}).`,{card:id,tr:TR(card(id))});toast(`${id} foi inativado e saiu da priorização.`)}
@@ -808,6 +810,7 @@ function chipsHtml(c,o={}){
   return ch.join("");
 }
 function fillSelect(sel,vals,label){const cur=sel.value;sel.innerHTML=`<option value="">${label}</option>`+[...new Set(vals.filter(Boolean))].sort(sortPt).map(v=>`<option${v===cur?" selected":""}>${esc(v)}</option>`).join("")}
+const fdis=c=>AK(c)===SEM_AREA?"disabled":"";
 function renderTriagem(){
   let all=S.semFaixa.map(card);
   const devN=all.filter(c=>S.devolvidos[c.id]&&inMyArea(c)).length;
@@ -832,7 +835,7 @@ function renderTriagem(){
     ${isGestor?`<div class="row" style="gap:6px"><label class="meta" for="ar-${esc(c.id)}">Área:</label><input id="ar-${esc(c.id)}" list="areasDL" data-sar="${esc(c.id)}" value="${AK(c)===SEM_AREA?"":esc(AK(c))}" placeholder="Escolha ou digite a área" style="flex:1;min-width:0;border:1px solid ${AK(c)===SEM_AREA?"var(--alta)":"var(--line)"};background:var(--surface);border-radius:8px;padding:5px 8px" ${gdis}></div>
 `:`<button class="link" data-devolver="${esc(c.id)}" ${dis}>Não é da minha área: devolver ao gestor</button>`}
     <div class="row" style="gap:6px"><span class="meta">Trilha:</span>${TRILHAS.map(t=>`<button class="btn small" data-str="${esc(c.id)}" data-t="${t}" aria-pressed="${TR(c)===t}" style="${TR(c)===t?"border-color:var(--accent);border-width:2px":""}" ${podeTrilha(c.id)?"":"disabled"}>${TNOME[t]}</button>`).join("")}</div>
-    <div class="tri"><button class="a" data-tri="${esc(c.id)}" data-f="alta" ${dis}>Alta</button><button class="m" data-tri="${esc(c.id)}" data-f="media" ${dis}>Média</button><button class="b" data-tri="${esc(c.id)}" data-f="baixa" ${dis}>Baixa</button><button class="i" data-tri="${esc(c.id)}" data-f="inativar" ${dis}>Inativar</button></div>
+    ${AK(c)===SEM_AREA?`<div class="meta" style="color:var(--alta);font-weight:600">Defina a área para liberar a prioridade.</div>`:""}<div class="tri"><button class="a" data-tri="${esc(c.id)}" data-f="alta" ${dis||fdis(c)}>Alta</button><button class="m" data-tri="${esc(c.id)}" data-f="media" ${dis||fdis(c)}>Média</button><button class="b" data-tri="${esc(c.id)}" data-f="baixa" ${dis||fdis(c)}>Baixa</button><button class="i" data-tri="${esc(c.id)}" data-f="inativar" ${dis}>Inativar</button></div>
   </article>`).join("");
 }
 
@@ -997,6 +1000,7 @@ function furacao(id){
 function setTier(id,nf){
   if(nf==="furacao")return furacao(id);
   if(nf.startsWith("tr-"))return setTrilha(id,nf.slice(3));
+  if(nf.startsWith("ar-"))return setArea(id,nf.slice(3));
   if(nf==="triagem")return backToTriage(id);
   if(nf==="inativar")return triar(id,"inativar");
   const antes=onde(id),f0=locate(id).f;
@@ -1028,6 +1032,10 @@ function renderRanking(){
   let base;
   if(rkMode==="area"){const k=TRK+"|"+rkAr;base=areaRows(k).filter(r=>!rkBd||BGid(r.id)===rkBd).map(r=>Object.assign(r,{grp:""}))}
   else base=(rkBd?[rkBd]:boards).flatMap(b=>boardRows(b).map(r=>Object.assign(r,{grp:rkBd?"":b}))).filter(r=>!rkAr||AK(card(r.id))===rkAr);
+  // alerta: cards sem área dentro da priorização desta trilha
+  const semAr=[...new Set([...areaKeys().filter(k=>AL(k)===SEM_AREA).flatMap(k=>FAIXAS.flatMap(f=>[...S.area[k][f],...S.filaArea[k][f]])),...finalList().filter(i=>AK(card(i))===SEM_AREA)])];
+  $("#rkSemArea").hidden=!semAr.length;
+  $("#rkSemArea").innerHTML=semAr.length?`<b>${semAr.length} card${semAr.length>1?"s":""} sem área na priorização de ${TNOME[TRK]}:</b> ${semAr.map(i=>`<button class="link" data-det="${esc(i)}" style="color:var(--alta)">${esc(i)}</button>`).join(", ")}. ${isGestor?"Defina a área em <b>Mover… → Mudar área para</b>; o card vai para a Batalha Área da nova área, na mesma faixa.":"Avise o gestor para definir a área."}`:"";
   const ondeV=`${TNOME[TRK]} · ${esc(rkBd||"todos os boards")} · ${esc(rkAr||"todas as áreas")}`;
   const rows=base.filter(r=>!q||norm(r.id+" "+card(r.id).t+" "+card(r.id).sol+" "+card(r.id).cli+" "+AK(card(r.id))+" "+BD(card(r.id))).includes(q));
   // números vivos: seguem trilha, board, área e a busca
@@ -1045,7 +1053,7 @@ function renderRanking(){
     if(!wait)acts+=`<button data-mv="${esc(r.id)}" data-d="-1" title="Subir" ${dis}>▲</button><button data-mv="${esc(r.id)}" data-d="1" title="Descer" ${dis}>▼</button>`;
     if(!wait&&rkMode!=="area")acts+=`<button data-rbf="${esc(r.id)}" title="Refazer a batalha final deste card" ${dis}>Rebater</button>`;
     if(!wait&&rkMode==="area")acts+=`<button data-rba="${esc(r.id)}" data-f="${r.f}" title="Refazer a batalha na área" ${dis}>Rebater</button>`;
-    acts+=`<select data-tier-of="${esc(r.id)}" aria-label="Mover card" ${dis}><option value="">Mover…</option>${isGestor&&!(r.pos===1&&r.f==="alta"&&S.furacao&&S.furacao[r.id])?`<option value="furacao">Furacão (vai para #1)</option>`:""}${FAIXAS.filter(x=>x!==r.f).map(x=>`<option value="${x}">Faixa ${FNOME[x]}</option>`).join("")}<option value="triagem">Voltar à triagem</option><option value="inativar">Inativar</option>${isGestor?`<option value="tr-${TRK==="sust"?"melh":"sust"}">Mudar para ${TNOME[TRK==="sust"?"melh":"sust"]}</option>`:""}</select>`;
+    acts+=`<select data-tier-of="${esc(r.id)}" aria-label="Mover card" ${dis}><option value="">Mover…</option>${isGestor&&!(r.pos===1&&r.f==="alta"&&S.furacao&&S.furacao[r.id])?`<option value="furacao">Furacão (vai para #1)</option>`:""}${FAIXAS.filter(x=>x!==r.f).map(x=>`<option value="${x}">Faixa ${FNOME[x]}</option>`).join("")}${isGestor?`<optgroup label="Mudar área para">${allAreaNames().filter(a=>a!==AK(c)).map(a=>`<option value="ar-${esc(a)}">${esc(a)}</option>`).join("")}</optgroup>`:""}<option value="triagem">Voltar à triagem</option><option value="inativar">Inativar</option>${isGestor?`<option value="tr-${TRK==="sust"?"melh":"sust"}">Mudar para ${TNOME[TRK==="sust"?"melh":"sust"]}</option>`:""}</select>`;
     const ap=areaPos(r.id);
     html+=`<tr class="${wait?"wait":""}"><td class="pos">${wait?"—":r.pos}</td><td><span class="chip f-${r.f}">${FNOME[r.f]}${wait?"":" "+r.posF}</span></td>
     <td><button class="link cid" data-det="${esc(r.id)}">${esc(r.id)}</button></td><td>${S.furacao&&S.furacao[r.id]?`<span class="chip furacao" title="Marcado como furacão em ${fmtDate(S.furacao[r.id],true)}">Furacão</span> `:""}${esc(c.t)}${wait?` <span class="meta">(${r.sit.toLowerCase()})</span>`:""}</td>
